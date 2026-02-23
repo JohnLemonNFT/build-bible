@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Playbook — Knowledge Base</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ["'JetBrains Mono'", "'SF Mono'", "'Fira Code'", "monospace"],
+            sans: ["'Space Grotesk'", "system-ui", "sans-serif"],
+          }
+        }
+      }
+    }
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace; }
+    h1, h2, h3, .font-display { font-family: 'Space Grotesk', system-ui, sans-serif; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    .entry-card { transition: all 0.15s ease; }
+    .entry-card:hover { transform: translateY(-1px); }
+    ::selection { background: rgba(16, 185, 129, 0.3); }
+    .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  </style>
+</head>
+<body class="min-h-screen bg-gray-950 text-gray-100">
+
+  <!-- CMD+K Search Modal -->
+  <div id="searchOverlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden items-center justify-center" onclick="closeSearchModal(event)">
+    <div class="w-full max-w-xl mx-4 bg-gray-900 border border-gray-700 rounded-xl shadow-2xl" onclick="event.stopPropagation()">
+      <div class="flex items-center gap-3 px-4 py-3 border-b border-gray-800">
+        <span class="text-emerald-400 text-sm">$</span>
+        <input id="modalSearch" type="text" placeholder="search playbook..." class="flex-1 bg-transparent text-white text-sm placeholder-gray-600 focus:outline-none" oninput="document.getElementById('searchInput').value = this.value; applyFilters();" onkeydown="if(event.key==='Escape') closeSearchModal(event);" />
+        <kbd class="text-xs text-gray-600 border border-gray-700 rounded px-1.5 py-0.5">esc</kbd>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <div class="border-b border-gray-800 bg-gray-950/80 backdrop-blur-sm sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 py-4">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h1 class="text-xl font-bold text-white font-display">
+            <span class="text-emerald-400">~/</span>ai-playbook
+          </h1>
+          <p class="text-xs text-gray-500 mt-0.5">
+            <span id="totalCount">0</span> entries &middot; <span id="categoryCount">0</span> categories &middot; <span id="typeCount">0</span> types
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <kbd class="hidden sm:inline-block text-xs text-gray-600 border border-gray-700 rounded px-1.5 py-0.5 cursor-pointer hover:border-gray-500" onclick="openSearchModal()">&#8984;K</kbd>
+          <button onclick="setView('grid')" id="btnGrid" class="px-2 py-1 rounded text-xs bg-gray-700 text-white">Grid</button>
+          <button onclick="setView('list')" id="btnList" class="px-2 py-1 rounded text-xs text-gray-500 hover:text-gray-300">List</button>
+        </div>
+      </div>
+
+      <!-- Search -->
+      <div class="relative mb-3">
+        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-400 text-sm">$</span>
+        <input id="searchInput" type="text" placeholder="search entries, tags, content..." oninput="applyFilters()"
+          class="w-full bg-gray-900 border border-gray-700 rounded-lg pl-7 pr-16 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/20" />
+        <button id="clearSearch" onclick="clearSearch()" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 text-xs hidden">clear</button>
+      </div>
+
+      <!-- Type Filter -->
+      <div class="flex gap-1.5 mb-2 flex-wrap">
+        <span class="text-xs text-gray-600 self-center mr-1">type:</span>
+        <div id="typeFilters" class="flex gap-1.5 flex-wrap"></div>
+      </div>
+
+      <!-- Source Filter -->
+      <div class="flex gap-1.5 mb-2 flex-wrap">
+        <span class="text-xs text-gray-600 self-center mr-1">source:</span>
+        <div id="sourceFilters" class="flex gap-1.5 flex-wrap"></div>
+      </div>
+
+      <!-- Category Pills -->
+      <div class="flex gap-1.5 flex-wrap hide-scrollbar">
+        <span class="text-xs text-gray-600 self-center mr-1">cat:</span>
+        <div id="categoryFilters" class="flex gap-1.5 flex-wrap"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="max-w-7xl mx-auto px-4 py-4">
+    <p class="text-xs text-gray-600 mb-3"><span id="filteredCount">0</span> result<span id="resultPlural">s</span></p>
+    <div id="gridView" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+    <div id="listView" class="space-y-1 hidden"></div>
+    <div id="emptyState" class="text-center py-16 hidden">
+      <p class="text-gray-600 text-sm">No entries match your filters</p>
+      <button onclick="resetFilters()" class="mt-2 text-xs text-emerald-400 hover:text-emerald-300">Reset filters</button>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="border-t border-gray-800 mt-8">
+    <div class="max-w-7xl mx-auto px-4 py-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+        <div>
+          <p class="text-xs text-gray-500 mb-2 font-semibold uppercase tracking-wider">How to Add Entries</p>
+          <p class="text-xs text-gray-600 leading-relaxed">Edit the ENTRIES array in this file. Each entry needs: name, desc, category, type, source, added. Optional: content, install, tags.</p>
+        </div>
+        <div>
+          <p class="text-xs text-gray-500 mb-2 font-semibold uppercase tracking-wider">Entry Types</p>
+          <div class="space-y-1 text-xs text-gray-600">
+            <p>&#9889; skill &middot; &#9670; best-practice &middot; &#128203; methodology</p>
+            <p>&#128295; tool &middot; &#128172; prompt &middot; &#128161; lesson</p>
+            <p>&#128260; workflow &middot; &#128204; reference</p>
+          </div>
+        </div>
+        <div>
+          <p class="text-xs text-gray-500 mb-2 font-semibold uppercase tracking-wider">Skill Sources</p>
+          <div class="space-y-1">
+            <a href="https://directory.agentskills.ai" target="_blank" rel="noopener" class="block text-xs text-gray-400 hover:text-white transition-colors">directory.agentskills.ai</a>
+            <a href="https://github.com/skillcreatorai/Ai-Agent-Skills" target="_blank" rel="noopener" class="block text-xs text-gray-400 hover:text-white transition-colors">skillcreatorai/Ai-Agent-Skills</a>
+          </div>
+        </div>
+        <div>
+          <p class="text-xs text-gray-500 mb-2 font-semibold uppercase tracking-wider">Quick Reference</p>
+          <p class="text-xs text-gray-600 leading-relaxed">Click any entry to expand &middot; Click &#x2398; to copy install &middot; Filter by type to see best practices vs skills &middot; Press <kbd class="border border-gray-700 rounded px-1 py-0.5 text-gray-500">&#8984;K</kbd> to search</p>
+        </div>
+      </div>
+      <p class="text-xs text-gray-800 mt-4">Kyle's AI Playbook &middot; Updated Feb 2026</p>
+    </div>
+  </div>
+
+<script>
+// ============================================================
+// HOW TO ADD NEW ENTRIES:
+// Just add an object to the ENTRIES array below.
+// Required: name, desc, category, type, source, added
+// Optional: content (longer text), install (command), tags (array)
+//
+// Example:
+// { name: "my-new-tip", desc: "Short summary", category: "AI Workflows",
+//   type: "best-practice", source: "Saved", added: "2026-02-20",
+//   content: "Longer explanation that shows in expanded view...",
+//   tags: ["claude", "prompting"] },
+// ============================================================
+
+const ENTRIES = [
+  // === DEVELOPMENT — Skills (13) ===
+  { name: "frontend-design", desc: "Production-grade UI components and styling", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install frontend-design", added: "2026-02-01" },
+  { name: "mcp-builder", desc: "Create MCP servers for agent tool integrations", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install mcp-builder", added: "2026-02-01" },
+  { name: "skill-creator", desc: "Guide for creating new agent skills", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install skill-creator", added: "2026-02-01" },
+  { name: "code-review", desc: "Automated PR review patterns", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install code-review", added: "2026-02-01" },
+  { name: "code-refactoring", desc: "Systematic code improvement techniques", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install code-refactoring", added: "2026-02-01" },
+  { name: "backend-development", desc: "APIs, databases, server architecture", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install backend-development", added: "2026-02-01" },
+  { name: "python-development", desc: "Modern Python 3.12+ patterns", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install python-development", added: "2026-02-01" },
+  { name: "javascript-typescript", desc: "ES6+, Node, React, TypeScript", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install javascript-typescript", added: "2026-02-01" },
+  { name: "webapp-testing", desc: "Browser automation and testing with Playwright", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install webapp-testing", added: "2026-02-01" },
+  { name: "database-design", desc: "Schema design and optimization", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install database-design", added: "2026-02-01" },
+  { name: "llm-application-dev", desc: "Build LLM-powered applications", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install llm-application-dev", added: "2026-02-01" },
+  { name: "artifacts-builder", desc: "Interactive React/Tailwind web components", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install artifacts-builder", added: "2026-02-01" },
+  { name: "changelog-generator", desc: "Generate changelogs from git commits", category: "Development", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install changelog-generator", added: "2026-02-01" },
+
+  // === DOCUMENTS (4) ===
+  { name: "pdf", desc: "Extract, create, merge, split PDFs", category: "Documents", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install pdf", added: "2026-02-01" },
+  { name: "xlsx", desc: "Excel creation, formulas, data analysis", category: "Documents", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install xlsx", added: "2026-02-01" },
+  { name: "docx", desc: "Word documents with formatting", category: "Documents", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install docx", added: "2026-02-01" },
+  { name: "pptx", desc: "PowerPoint presentations", category: "Documents", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install pptx", added: "2026-02-01" },
+
+  // === CREATIVE (7) ===
+  { name: "canvas-design", desc: "Visual art and poster creation", category: "Creative", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install canvas-design", added: "2026-02-01" },
+  { name: "algorithmic-art", desc: "Generative art with p5.js", category: "Creative", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install algorithmic-art", added: "2026-02-01" },
+  { name: "image-enhancer", desc: "Improve image quality and resolution", category: "Creative", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install image-enhancer", added: "2026-02-01" },
+  { name: "slack-gif-creator", desc: "Create animated GIFs for Slack", category: "Creative", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install slack-gif-creator", added: "2026-02-01" },
+  { name: "theme-factory", desc: "Professional font and color themes", category: "Creative", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install theme-factory", added: "2026-02-01" },
+  { name: "video-downloader", desc: "Download videos from various platforms", category: "Creative", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install video-downloader", added: "2026-02-01" },
+  { name: "calico-ai-image-realism-prompts", desc: "Hyper-realistic AI avatar prompt framework from David Roberts/Calico AI", category: "Creative", type: "prompt", source: "Saved", install: "Prompt templates — heycalico.ai/vault/master-prompts-image-realism/", added: "2026-02-01", content: "Structure: Avatar DNA (subject, ethnicity, appearance details with skin texture/pores/asymmetry, vibe, outfit) then Performance Context (scene with lived-in details, camera model + perspective, style notes, lighting). Key principles: specify iPhone model + front/rear camera, natural imperfections, no filters/beauty smoothing. Model: Nano Banana Pro.", tags: ["ai-images", "avatars", "realism", "prompting"] },
+
+  // === BUSINESS (7) ===
+  { name: "brand-guidelines", desc: "Apply brand colors and typography", category: "Business", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install brand-guidelines", added: "2026-02-01" },
+  { name: "internal-comms", desc: "Status updates and team communication", category: "Business", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install internal-comms", added: "2026-02-01" },
+  { name: "competitive-ads-extractor", desc: "Analyze competitor ad strategies", category: "Business", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install competitive-ads-extractor", added: "2026-02-01" },
+  { name: "domain-name-brainstormer", desc: "Generate and check domain availability", category: "Business", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install domain-name-brainstormer", added: "2026-02-01" },
+  { name: "lead-research-assistant", desc: "Identify and qualify leads", category: "Business", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install lead-research-assistant", added: "2026-02-01" },
+  { name: "client-build-pipeline", desc: "Client build pipeline skill for marketing projects", category: "Business", type: "workflow", source: "Saved", install: "Installed at ~/.claude/skills/marketingskills/skills/client-build-pipeline/SKILL.md", added: "2026-02-01" },
+  { name: "advanced-lead-gen-tools", desc: "Lead sources beyond Apollo for niche ICPs", category: "Business", type: "reference", source: "Saved", install: "Reference — use per client prospecting needs", added: "2026-02-01", content: "Lookalike finders (Ocean.io, PandaMatch) for niche ICPs. Web scrapers (PhantomBuster, Apify) for directories. BuiltWith for tech stack targeting. Store Leads for eComm brands. OpenMart for local businesses. Hunter.io for finding/verifying email addresses by domain.", tags: ["leads", "prospecting", "apollo-alternatives"] },
+
+  // === PRODUCTIVITY (10) ===
+  { name: "job-application", desc: "Cover letters and applications using your CV", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install job-application", added: "2026-02-01" },
+  { name: "qa-regression", desc: "Automated regression testing with Playwright", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install qa-regression", added: "2026-02-01" },
+  { name: "jira-issues", desc: "Create, update, search Jira issues", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install jira-issues", added: "2026-02-01" },
+  { name: "code-documentation", desc: "Generate docs from code", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install code-documentation", added: "2026-02-01" },
+  { name: "content-research-writer", desc: "Research and write content with citations", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install content-research-writer", added: "2026-02-01" },
+  { name: "developer-growth-analysis", desc: "Track developer growth metrics", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install developer-growth-analysis", added: "2026-02-01" },
+  { name: "file-organizer", desc: "Organize files and find duplicates", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install file-organizer", added: "2026-02-01" },
+  { name: "invoice-organizer", desc: "Organize invoices for tax prep", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install invoice-organizer", added: "2026-02-01" },
+  { name: "meeting-insights-analyzer", desc: "Analyze meeting transcripts", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install meeting-insights-analyzer", added: "2026-02-01" },
+  { name: "raffle-winner-picker", desc: "Randomly select contest winners", category: "Productivity", type: "skill", source: "SkillCreator", install: "npx ai-agent-skills install raffle-winner-picker", added: "2026-02-01" },
+
+  // === PAID MEDIA (10) ===
+  { name: "media-buying-planning", desc: "Headlines, personas, keyword research, copywriting for paid campaigns", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "google-ads-ppc", desc: "Google Ads campaign setup, optimization, and scaling", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "facebook-meta-ads", desc: "Facebook and Meta ad platform campaigns", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "youtube-ads", desc: "YouTube ad campaigns and video advertising", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "native-advertising", desc: "Native ad placements and content promotion", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "retargeting-remarketing", desc: "Retargeting campaigns and audience re-engagement", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "ad-creative-design", desc: "Ad creative, imagery, and design for paid campaigns", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "landing-page-optimization", desc: "Landing page design, testing, and conversion optimization", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "campaign-scaling", desc: "Scaling paid campaigns profitably", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "programmatic-display", desc: "Programmatic and display advertising", category: "Paid Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+
+  // === EARNED MEDIA (10) ===
+  { name: "seo-organic-search", desc: "Search engine optimization and organic rankings", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "content-marketing", desc: "Content strategy, creation, and distribution", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "social-media-organic", desc: "Organic social media growth strategies", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "pr-media-outreach", desc: "Public relations and media outreach", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "influencer-marketing", desc: "Influencer partnerships and campaigns", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "community-building", desc: "Building and managing communities", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "podcast-creation", desc: "Podcast creation and guest strategies", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "viral-content", desc: "Viral content strategies and distribution", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "reviews-reputation", desc: "Review management and online reputation", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "link-building", desc: "Link building and backlink strategies", category: "Earned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+
+  // === OWNED MEDIA (8) ===
+  { name: "email-marketing", desc: "Email marketing, automation, and sequences", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "long-form-sales-letters", desc: "Long-form sales letters and direct response copy", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "video-sales-letters", desc: "VSL creation and optimization", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "webinar-funnels", desc: "Webinar funnel strategy and execution", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "lead-magnets", desc: "Lead magnet creation and optimization", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "newsletter-strategy", desc: "Newsletter growth and monetization", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "conversion-rate-optimization", desc: "CRO testing and optimization strategies", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "funnel-architecture", desc: "Sales funnel design and optimization", category: "Owned Media", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+
+  // === MARKETING CORE (7) ===
+  { name: "copywriting-fundamentals", desc: "Core copywriting principles and frameworks", category: "Marketing Core", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "customer-avatar", desc: "Customer persona and avatar creation", category: "Marketing Core", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "analytics-tracking", desc: "Marketing analytics, tracking, and attribution", category: "Marketing Core", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "ab-testing", desc: "A/B testing and experimentation frameworks", category: "Marketing Core", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "marketing-automation", desc: "Marketing automation workflows and tools", category: "Marketing Core", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "competitive-analysis", desc: "Competitor research and market analysis", category: "Marketing Core", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+  { name: "brand-positioning", desc: "Brand positioning and differentiation strategy", category: "Marketing Core", type: "skill", source: "Justin Brooke", install: "Download from directory.agentskills.ai", added: "2026-02-01" },
+
+  // === VERCEL LABS (5) ===
+  { name: "react-nextjs-performance", desc: "40+ optimization rules across 8 categories from Vercel Engineering", category: "Development", type: "skill", source: "Vercel Labs", install: "npx ai-agent-skills install vercel-labs/agent-skills", added: "2026-02-01" },
+  { name: "web-interface-guidelines", desc: "100+ rules for accessibility, performance, UX audits", category: "Development", type: "skill", source: "Vercel Labs", install: "npx ai-agent-skills install vercel-labs/agent-skills", added: "2026-02-01" },
+  { name: "react-native-best-practices", desc: "16 rules across 7 sections for React Native", category: "Development", type: "skill", source: "Vercel Labs", install: "npx ai-agent-skills install vercel-labs/agent-skills", added: "2026-02-01" },
+  { name: "react-composition-patterns", desc: "Compound components, state lifting, composition at scale", category: "Development", type: "skill", source: "Vercel Labs", install: "npx ai-agent-skills install vercel-labs/agent-skills", added: "2026-02-01" },
+  { name: "vercel-deploy", desc: "Deploy to Vercel directly from conversations", category: "Development", type: "skill", source: "Vercel Labs", install: "npx ai-agent-skills install vercel-labs/agent-skills", added: "2026-02-01" },
+
+  // === OUR SEO STACK (9) ===
+  { name: "dataforseo-api-skill", desc: "SEO analysis via DataForSEO API — search volumes, keywords, SERP analysis", category: "Our SEO Stack", type: "tool", source: "Saved", install: "Claude Code skill — see DataForSEO docs", added: "2026-02-01", tags: ["seo", "api", "keywords"] },
+  { name: "google-search-console-mcp", desc: "GSC MCP server — impressions, clicks, queries, page rankings", category: "Our SEO Stack", type: "tool", source: "Saved", install: "MCP server — add to Claude Code config", added: "2026-02-01", tags: ["seo", "mcp", "gsc"] },
+  { name: "superblog-mcp", desc: "Superblog MCP — pull published blog posts, manage content inventory", category: "Our SEO Stack", type: "tool", source: "Saved", install: "MCP server — add to Claude Code config", added: "2026-02-01", tags: ["seo", "mcp", "blog"] },
+  { name: "seo-strategist-workflow", desc: "Full SEO pipeline: Superblog to GSC to DataForSEO to 4-month execution plan", category: "Our SEO Stack", type: "workflow", source: "Saved", install: "Workflow — combine above 3 tools in Claude Code", added: "2026-02-01", content: "Full pipeline: Superblog (content inventory) -> GSC (performance data) -> DataForSEO (keyword research) -> 4-month execution plan with keyword clusters, pillars, long-tail opportunities.", tags: ["seo", "workflow", "strategy"] },
+  { name: "local-citation-building", desc: "Citation building sequence with tier system and NAP consistency", category: "Our SEO Stack", type: "methodology", source: "Saved", added: "2026-02-01", content: "Aggregators first (Acxiom, Factual, Localeze, Neustar) then 4-6 week wait then manual citations. Tier system, NAP consistency, velocity control.", tags: ["seo", "local", "citations"] },
+  { name: "startup-directories-list", desc: "37 startup directories with DR scores (DR 27-90) for product launches", category: "Our SEO Stack", type: "reference", source: "Saved", added: "2026-02-01", content: "Includes dofollow/nofollow status. HN, Devpost, BetaList, IndieHackers, etc. DR range 27-90.", tags: ["seo", "directories", "backlinks", "launch"] },
+  { name: "new-site-seo-launch-playbook", desc: "Nick Zviadadze's complete new site SEO process", category: "Our SEO Stack", type: "methodology", source: "Saved", added: "2026-02-01", content: "Foundation -> Money pages (1 per service, 800-1200w, unique location pages) -> Content moat (50 posts across 5 clusters, stagger over 4 weeks, then 5+/week) -> Link building sprints (200-300 prospects/mo, DA 20+, expect 10-15 links) -> Digital PR (newsjacking, Connectively/Qwoted for DR 70-90 links) -> Monitor GSC/GA weekly.", tags: ["seo", "launch", "content-strategy", "link-building"] },
+  { name: "owned-niche-directory-strategy", desc: "Build your own niche directory as a citation source + LLM signal", category: "Our SEO Stack", type: "methodology", source: "Saved", added: "2026-02-01", content: "Build [City][Niche]Directory.com as an owned citation source + LLM signal. 10-20 category pages, list client #1, add competitors for legitimacy, star ratings, update monthly. ChatGPT citing it within 2 weeks. Replaces $500/mo citation services.", tags: ["seo", "local", "directories", "llm"] },
+  { name: "seo-geo", desc: "AI search optimization (Generative Engine Optimization)", category: "Our SEO Stack", type: "tool", source: "Saved", install: "/plugin marketplace add ReScienceLab/opc-skills && /plugin install seo-geo@opc-skills", added: "2026-02-01", content: "Automates Schema.org markup, FAQ generation, meta tags, AI bot access checks, citation formatting for ChatGPT Search/Perplexity/Claude Search. Princeton research methods, increases AI citations 40-70%. Free, no API keys.", tags: ["seo", "geo", "ai-search", "schema"] },
+
+  // === SOCIAL & RESEARCH (1) ===
+  { name: "x-research-skill", desc: "Free X/Twitter search via Composio — 20K calls/mo free", category: "Social & Research", type: "tool", source: "Saved", install: "git clone github.com/xBenJamminx/x-research-skill -> ~/.claude/skills/x-research", added: "2026-02-01", tags: ["twitter", "x", "research", "social"] },
+
+  // === VIDEO & CONTENT (2) ===
+  { name: "invideo-ai", desc: "Text-to-video platform with AI avatars, voice cloning, Sora/Veo/Kling models", category: "Video & Content", type: "tool", source: "Saved", install: "invideo.io", added: "2026-02-01", tags: ["video", "ai-avatars", "content"] },
+  { name: "youtube-to-ai-expert", desc: "Turn YouTube experts into Claude Project knowledge bases", category: "Video & Content", type: "methodology", source: "Saved", added: "2026-02-01", content: "YouTube experts -> NotebookLLM -> expert source -> markdown guidebook -> Claude Project with expert instructions. Turns any domain expert's YouTube content into a persistent, queryable AI assistant.", tags: ["youtube", "claude-projects", "knowledge", "notebooklm"] },
+
+  // === UI LIBRARIES (1) ===
+  { name: "reactbits-dev", desc: "110+ animated React components — JS/TS, CSS/Tailwind, GSAP/Framer Motion", category: "UI Libraries", type: "tool", source: "Saved", install: "reactbits.dev — install via shadcn or jsrepo CLI", added: "2026-02-01", tags: ["react", "animation", "ui", "components"] },
+
+  // === CLAUDE CODE PLUGINS (2) ===
+  { name: "claude-supermemory", desc: "Persistent memory across Claude Code sessions", category: "Claude Code Plugins", type: "tool", source: "Saved", install: "/plugin marketplace add supermemoryai/claude-supermemory", added: "2026-02-01", content: "Auto-captures file edits, bash commands, spawned agents. Persists across sessions so Claude remembers previous work.", tags: ["claude-code", "memory", "plugin"] },
+  { name: "ars-contexta", desc: "Personalized second brain for Claude Code — generates a markdown knowledge vault through conversation", category: "Claude Code Plugins", type: "tool", source: "Saved", install: "/plugin marketplace add agenticnotetaking/arscontexta && /plugin install arscontexta@agenticnotetaking", added: "2026-02-21", content: "Generates a complete knowledge management system through 2-4 questions about your domain (~20 min setup). Three-space architecture: self/ (identity), notes/ (knowledge), ops/ (operations). 6 Rs processing pipeline: Record, Reduce, Reflect, Reweave, Verify, Rethink. Uses subagent spawning for fresh context per phase. Four automation hooks: session orientation, write validation, auto-commit, session capture. 249 interconnected research claims inform the architecture. Plain markdown files — no database or cloud lock-in.", tags: ["claude-code", "plugin", "knowledge-management", "second-brain", "markdown", "notes"] },
+
+  // === METHODOLOGIES (2) ===
+  { name: "justin-brooke-skill-method", desc: "84-skill creation method from Justin Brooke", category: "Methodologies", type: "methodology", source: "Justin Brooke", added: "2026-02-01", content: "Manus skill tree -> 12-15 expert critiques -> Claude dedup -> Deep Research (300+ articles/skill) -> S-D tier ranking -> Skill Creator output. Produced 84 production-grade marketing skills.", tags: ["skills", "methodology", "marketing"] },
+  { name: "mission-control-framework", desc: "AI agent dashboard: Tasks, Content Pipeline, Calendar, Memory, Team", category: "Development", type: "methodology", source: "Saved", added: "2026-02-01", content: "Built with Next.js + Convex DB. Treat AI agents like a company with employees. Screens: Tasks Board, Content Pipeline, Calendar, Memory Screen, Team Screen, Office View.", tags: ["agents", "dashboard", "nextjs", "convex"] },
+
+  // === WORKFLOWS (1) ===
+  { name: "figma-mcp-claude-code-workflow", desc: "Felix Lee's Figma-to-code playbook via MCP", category: "Development", type: "workflow", source: "Saved", install: "claude mcp add figma -e FIGMA_PERSONAL_ACCESS_TOKEN=figd_xxx", added: "2026-02-01", content: "Setup: Figma token -> claude mcp add figma. 4-phase: Analyze design -> Extract tokens -> Generate components -> Build sections. Work section by section, name layers like CSS classes.", tags: ["figma", "mcp", "design-to-code", "workflow"] },
+
+  // ============================================================
+  // NEW — From Codebase Patterns & Repo Artifacts
+  // ============================================================
+
+  // === AI Frameworks & Patterns ===
+  { name: "genkit-google-ai", desc: "Google's Genkit framework for building AI flows and agents with structured outputs", category: "Development", type: "tool", source: "Saved", install: "npm install genkit @genkit-ai/googleai", added: "2026-02-21", content: "AI orchestration framework that pairs with Gemini models. Define prompts with ai.definePrompt() using Zod input/output schemas for type-safe LLM interactions. Supports multi-step flows, tool use, and structured generation. Used in Vandy Vault for local event discovery.", tags: ["genkit", "gemini", "llm", "ai-framework", "typescript"] },
+  { name: "genkit-prompt-definition-pattern", desc: "Define reusable prompts with Zod schemas using ai.definePrompt() for composable LLM calls", category: "AI Workflows", type: "best-practice", source: "Build Bible", added: "2026-02-21", content: "Pattern: ai.definePrompt({ name, input: zodSchema, output: zodSchema, prompt: template }) then call with await promptFn(input). Each prompt is independently testable, versionable, and composable. Define separate prompts per purpose rather than one mega-prompt. Pair with Zod enums for categorical outputs (e.g., z.enum(['Attractions', 'Events', 'Restaurants'])).", tags: ["genkit", "prompting", "llm", "structured-output", "zod"] },
+  { name: "multi-source-api-pipeline", desc: "Orchestrate multiple APIs in parallel with Promise.allSettled and graceful fallbacks", category: "Development", type: "best-practice", source: "Build Bible", added: "2026-02-21", content: "Call multiple APIs (Google Places, Eventbrite, Gemini, etc.) in parallel with Promise.allSettled(). Check status/value for each result individually. Combine results only from successful calls. Fall back to mock data if all real sources fail. Cache per unique key (e.g., trip+dates) to reduce redundant calls. Never let one failed API crash the whole feature.", tags: ["api-design", "error-handling", "caching", "resilience", "architecture"] },
+  { name: "env-key-validation-at-startup", desc: "Check for API keys at startup and serve mock data gracefully when keys are missing", category: "Development", type: "best-practice", source: "Build Bible", added: "2026-02-21", content: "At the top of any API-dependent flow: if (!apiKey || apiKey === 'YOUR_PLACEHOLDER') { console.warn('Missing key, using mock data'); return mockData; }. Prevents runtime crashes, keeps local dev smooth without all keys configured, and makes the app demo-able without paid API access.", tags: ["configuration", "error-handling", "developer-experience", "api"] },
+
+  // === From Build Bible lessons ===
+  { name: "context-over-redux", desc: "Single React Context works for small-to-mid apps — don't reach for Redux early", category: "Development", type: "best-practice", source: "Build Bible", added: "2026-02-20", content: "A single AppContext file can handle state for family-sized apps (grew to 1090 lines before needing a split). Don't reach for Redux, Zustand, or Jotai until Context actually becomes a bottleneck. Simpler dependency graph, easier debugging.", tags: ["react", "state-management", "architecture"] },
+  { name: "flat-firestore-collections", desc: "Firestore collections should be flat — model relationships via IDs, not nesting", category: "Development", type: "best-practice", source: "Build Bible", added: "2026-02-20", content: "Firestore collections are flat, not nested. Model relationships via document IDs with client-side joins. Nested subcollections make queries harder and don't scale well. Keep it flat, join in code.", tags: ["firestore", "database", "architecture"] },
+  { name: "build-pragmatism", desc: "Ignore TypeScript/lint errors in CI builds for rapid iteration — use local checks instead", category: "Development", type: "best-practice", source: "Build Bible", added: "2026-02-20", content: "Set ignoreBuildErrors and ignoreDuringBuilds in next.config for rapid iteration. Run strict checks locally but don't let them block deploys during active development. Tighten CI gates before launch.", tags: ["ci-cd", "typescript", "nextjs", "iteration"] },
+  { name: "pwa-dev-vs-prod", desc: "Disable service worker in dev to avoid caching nightmares — production only", category: "Development", type: "lesson", source: "Build Bible", added: "2026-02-20", content: "Service workers in dev mode cause stale cache issues that waste hours debugging. Configure next-pwa with disable: process.env.NODE_ENV === 'development'. Only enable PWA features in production builds.", tags: ["pwa", "caching", "nextjs", "debugging"] },
+  { name: "google-oauth-only-mvp", desc: "Ship Google OAuth only for MVP — skip password auth complexity", category: "Development", type: "lesson", source: "Build Bible", added: "2026-02-20", content: "For MVP/early stage, Google OAuth alone covers most users and eliminates password reset flows, email verification, brute-force protection, and credential storage. Add other auth methods only when user feedback demands it.", tags: ["auth", "mvp", "google-oauth", "simplicity"] },
+
+  // === From AI flows ===
+  { name: "zod-schema-ai-outputs", desc: "Use Zod schemas to validate and enforce structured data from LLM outputs", category: "Development", type: "best-practice", source: "Build Bible", added: "2026-02-20", content: "Define Zod schemas for every LLM output shape. Validate responses before using them. Filter out invalid results after transformation. Gives you type safety AND runtime validation for inherently unpredictable AI responses.", tags: ["zod", "llm", "validation", "typescript"] },
+  { name: "multi-prompt-strategy", desc: "Use distinct prompts per purpose — not one mega-prompt", category: "AI Workflows", type: "best-practice", source: "Build Bible", added: "2026-02-20", content: "Instead of one massive prompt that tries to do everything, use separate focused prompts for each purpose (e.g., one for events, one for experiences, one for attractions). Each prompt can be optimized independently. Easier to debug, test, and iterate.", tags: ["prompting", "llm", "architecture"] },
+  { name: "graceful-api-degradation", desc: "Design fallbacks with mock data when APIs are unavailable", category: "Development", type: "best-practice", source: "Build Bible", added: "2026-02-20", content: "When external APIs (Google Places, Eventbrite, etc.) are unavailable or keys are missing, fall back to mock data rather than crashing. Check for API keys at startup, log warnings, serve reasonable defaults. Dev experience stays smooth even without all keys configured.", tags: ["api", "resilience", "developer-experience"] },
+  { name: "gemini-flash-for-speed", desc: "Use Gemini 2.0 Flash for user-facing features where speed matters more than depth", category: "AI Workflows", type: "best-practice", source: "Build Bible", added: "2026-02-20", content: "Gemini 2.0 Flash is fast and cheap — perfect for user-facing features like local event suggestions, content generation, and real-time recommendations. Reserve larger/slower models for batch processing, deep analysis, or tasks where quality trumps latency.", tags: ["gemini", "model-selection", "performance", "llm"] },
+
+  // === From scratchpad.md ===
+  { name: "simpler-systems-win", desc: "Simpler systems are more reliable than complex ones — learned the hard way", category: "Development", type: "lesson", source: "Build Bible", added: "2026-02-20", content: "Code-based join systems beat complex link-based systems every time. When you have a choice between a clever/complex approach and a simple/boring one, pick simple. It's easier to debug, easier to explain, and breaks less in production. Complexity is a last resort, not a first instinct.", tags: ["architecture", "simplicity", "reliability"] },
+  { name: "design-for-both-user-flows", desc: "Always design for both new AND existing users — never just one", category: "Development", type: "lesson", source: "Build Bible", added: "2026-02-20", content: "Every feature needs to handle two flows: brand new users encountering it for the first time, AND existing users who already have data/context. Forgetting either flow causes bugs. Map both paths before coding.", tags: ["ux", "user-flows", "product-design"] },
+
+  // === AI Workflow Best Practices ===
+  { name: "claude-md-project-memory", desc: "Always maintain a CLAUDE.md at repo root with project context for every session", category: "AI Workflows", type: "best-practice", source: "Saved", added: "2026-02-20", content: "CLAUDE.md is the first thing Claude reads each session. Include: tech stack, project structure, key conventions, critical commands, current priorities, and gotchas. This is your project's memory between AI sessions. Without it, every session starts from scratch.", tags: ["claude-code", "memory", "project-setup", "productivity"] },
+  { name: "session-handoff-pattern", desc: "Create structured handoff docs between AI sessions to maintain continuity", category: "AI Workflows", type: "best-practice", source: "Saved", added: "2026-02-20", content: "At end of each session, capture: what was done, what's next, blockers hit, key decisions made, files changed. Store as handoff.md or update CLAUDE.md. Next session starts by reading this. Prevents the 'where were we?' problem.", tags: ["claude-code", "continuity", "handoff", "productivity"] },
+  { name: "ultrathink-directive", desc: "Use 'ultrathink' in prompts to engage extended reasoning for complex tasks", category: "AI Workflows", type: "best-practice", source: "Saved", added: "2026-02-20", content: "When facing complex multi-step tasks, architecture decisions, or debugging hard problems, include 'ultrathink' or 'think deeply about this' in your prompt. This engages Claude's extended thinking mode for more thorough analysis before acting.", tags: ["claude-code", "prompting", "reasoning", "complex-tasks"] },
+  { name: "read-before-edit", desc: "Always read a file's full context before making changes — never edit blind", category: "AI Workflows", type: "best-practice", source: "Saved", added: "2026-02-20", content: "Before modifying any file, read it first to understand the full context — imports, dependencies, patterns used, surrounding code. Blind edits based on assumptions cause subtle bugs. This applies to both humans and AI agents.", tags: ["claude-code", "coding", "best-practice"] },
+  { name: "single-file-deploys", desc: "Self-contained HTML files for tools and dashboards — zero deps, instant deploy", category: "Development", type: "best-practice", source: "Saved", added: "2026-02-20", content: "For internal tools, dashboards, and reference pages, a single HTML file with Tailwind CDN and inline JS is unbeatable. Zero build step, zero dependencies to break, works forever, version controllable, deployable anywhere. This playbook is built this way.", tags: ["html", "deployment", "tools", "simplicity"] },
+  { name: "task-decomposition-first", desc: "Break complex requests into numbered subtasks before starting any work", category: "AI Workflows", type: "best-practice", source: "Saved", added: "2026-02-20", content: "Before diving into a complex task, decompose it into numbered subtasks. Track with todo lists. Complete one at a time. This prevents scope creep, makes progress visible, and ensures nothing gets forgotten. Works for both AI agents and human developers.", tags: ["productivity", "planning", "claude-code"] },
+  { name: "context-over-instructions", desc: "Give AI the 'why' and context — not step-by-step instructions", category: "AI Workflows", type: "best-practice", source: "Saved", added: "2026-02-20", content: "Instead of telling Claude exactly what to do step by step, explain what you're trying to achieve and why. Claude can figure out the best approach with full context. Micromanaging an AI agent produces worse results than trusting it with good context.", tags: ["prompting", "claude-code", "productivity"] },
+  { name: "git-knowledge-management", desc: "Version control everything — not just code, but tools, configs, and reference docs", category: "AI Workflows", type: "best-practice", source: "Saved", added: "2026-02-20", content: "HTML tools, config files, reference documents, playbooks — everything goes in git. Nothing should live only in chat conversations. If it's worth knowing, it's worth committing. This playbook exists because of this principle.", tags: ["git", "knowledge-management", "productivity"] },
+];
+
+// ============================================================
+// CONFIG
+// ============================================================
+
+const TYPE_ICONS = {
+  "skill": "\u26A1", "best-practice": "\u25C6", "methodology": "\uD83D\uDCCB",
+  "tool": "\uD83D\uDD27", "prompt": "\uD83D\uDCAC", "lesson": "\uD83D\uDCA1",
+  "workflow": "\uD83D\uDD04", "reference": "\uD83D\uDCCC"
+};
+
+const TYPE_LABELS = {
+  "skill": "Skills", "best-practice": "Best Practices", "methodology": "Methodologies",
+  "tool": "Tools", "prompt": "Prompts", "lesson": "Lessons",
+  "workflow": "Workflows", "reference": "References"
+};
+
+const TYPE_COLORS = {
+  "skill":         { tag: "bg-emerald-500/20 text-emerald-300", border: "border-emerald-500/30" },
+  "best-practice": { tag: "bg-amber-500/20 text-amber-300",    border: "border-amber-500/30" },
+  "methodology":   { tag: "bg-purple-500/20 text-purple-300",   border: "border-purple-500/30" },
+  "tool":          { tag: "bg-blue-500/20 text-blue-300",       border: "border-blue-500/30" },
+  "prompt":        { tag: "bg-pink-500/20 text-pink-300",       border: "border-pink-500/30" },
+  "lesson":        { tag: "bg-orange-500/20 text-orange-300",   border: "border-orange-500/30" },
+  "workflow":      { tag: "bg-cyan-500/20 text-cyan-300",       border: "border-cyan-500/30" },
+  "reference":     { tag: "bg-gray-500/20 text-gray-300",       border: "border-gray-500/30" }
+};
+
+const CATEGORY_ICONS = {
+  "Development": "\u26A1", "Documents": "\uD83D\uDCC4", "Creative": "\uD83C\uDFA8",
+  "Business": "\uD83D\uDCBC", "Productivity": "\uD83D\uDE80", "Paid Media": "\uD83D\uDCB0",
+  "Earned Media": "\uD83D\uDCE2", "Owned Media": "\uD83C\uDFE0", "Marketing Core": "\uD83C\uDFAF",
+  "Our SEO Stack": "\uD83D\uDD0D", "Social & Research": "\uD83D\uDC26", "Video & Content": "\uD83C\uDFAC",
+  "UI Libraries": "\uD83E\uDDE9", "Claude Code Plugins": "\uD83D\uDD0C", "Methodologies": "\uD83D\uDCCB",
+  "AI Workflows": "\uD83E\uDD16"
+};
+
+const CATEGORY_COLORS = {
+  "Development":        { bg: "bg-blue-900/40",    border: "border-blue-500/30",    tag: "bg-blue-500/20 text-blue-300",    tagBorder: "border-blue-500/30" },
+  "Documents":          { bg: "bg-violet-900/40",  border: "border-violet-500/30",  tag: "bg-violet-500/20 text-violet-300", tagBorder: "border-violet-500/30" },
+  "Creative":           { bg: "bg-pink-900/40",    border: "border-pink-500/30",    tag: "bg-pink-500/20 text-pink-300",    tagBorder: "border-pink-500/30" },
+  "Business":           { bg: "bg-amber-900/40",   border: "border-amber-500/30",   tag: "bg-amber-500/20 text-amber-300",  tagBorder: "border-amber-500/30" },
+  "Productivity":       { bg: "bg-emerald-900/40", border: "border-emerald-500/30", tag: "bg-emerald-500/20 text-emerald-300", tagBorder: "border-emerald-500/30" },
+  "Paid Media":         { bg: "bg-red-900/40",     border: "border-red-500/30",     tag: "bg-red-500/20 text-red-300",      tagBorder: "border-red-500/30" },
+  "Earned Media":       { bg: "bg-green-900/40",   border: "border-green-500/30",   tag: "bg-green-500/20 text-green-300",  tagBorder: "border-green-500/30" },
+  "Owned Media":        { bg: "bg-cyan-900/40",    border: "border-cyan-500/30",    tag: "bg-cyan-500/20 text-cyan-300",    tagBorder: "border-cyan-500/30" },
+  "Marketing Core":     { bg: "bg-orange-900/40",  border: "border-orange-500/30",  tag: "bg-orange-500/20 text-orange-300", tagBorder: "border-orange-500/30" },
+  "Our SEO Stack":      { bg: "bg-yellow-900/40",  border: "border-yellow-500/30",  tag: "bg-yellow-500/20 text-yellow-300", tagBorder: "border-yellow-500/30" },
+  "Social & Research":  { bg: "bg-sky-900/40",     border: "border-sky-500/30",     tag: "bg-sky-500/20 text-sky-300",      tagBorder: "border-sky-500/30" },
+  "Video & Content":    { bg: "bg-fuchsia-900/40", border: "border-fuchsia-500/30", tag: "bg-fuchsia-500/20 text-fuchsia-300", tagBorder: "border-fuchsia-500/30" },
+  "UI Libraries":       { bg: "bg-indigo-900/40",  border: "border-indigo-500/30",  tag: "bg-indigo-500/20 text-indigo-300", tagBorder: "border-indigo-500/30" },
+  "Claude Code Plugins":{ bg: "bg-teal-900/40",    border: "border-teal-500/30",    tag: "bg-teal-500/20 text-teal-300",    tagBorder: "border-teal-500/30" },
+  "Methodologies":      { bg: "bg-lime-900/40",    border: "border-lime-500/30",    tag: "bg-lime-500/20 text-lime-300",    tagBorder: "border-lime-500/30" },
+  "AI Workflows":       { bg: "bg-rose-900/40",    border: "border-rose-500/30",    tag: "bg-rose-500/20 text-rose-300",    tagBorder: "border-rose-500/30" }
+};
+
+// ============================================================
+// STATE
+// ============================================================
+
+const CATEGORIES = [...new Set(ENTRIES.map(e => e.category))];
+const SOURCES = [...new Set(ENTRIES.map(e => e.source))];
+const TYPES = [...new Set(ENTRIES.map(e => e.type))];
+
+let selectedCategory = "All";
+let selectedSource = "All";
+let selectedType = "All";
+let expandedEntry = null;
+let copiedEntry = null;
+let currentView = "grid";
+
+// ============================================================
+// HELPERS
+// ============================================================
+
+function catColors(cat) {
+  return CATEGORY_COLORS[cat] || { bg: "bg-gray-900/40", border: "border-gray-500/30", tag: "bg-gray-500/20 text-gray-300", tagBorder: "border-gray-500/30" };
+}
+
+function typeColors(type) {
+  return TYPE_COLORS[type] || { tag: "bg-gray-500/20 text-gray-300", border: "border-gray-500/30" };
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function isNew(dateStr) {
+  if (!dateStr) return false;
+  const added = new Date(dateStr);
+  const now = new Date();
+  return (now - added) / (1000 * 60 * 60 * 24) <= 14;
+}
+
+// ============================================================
+// FILTER & RENDER
+// ============================================================
+
+function getFiltered() {
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  return ENTRIES.filter(e => {
+    const tags = (e.tags || []).join(' ').toLowerCase();
+    const content = (e.content || '').toLowerCase();
+    const matchSearch = !search || e.name.toLowerCase().includes(search) || e.desc.toLowerCase().includes(search) || content.includes(search) || tags.includes(search);
+    const matchCat = selectedCategory === "All" || e.category === selectedCategory;
+    const matchSrc = selectedSource === "All" || e.source === selectedSource;
+    const matchType = selectedType === "All" || e.type === selectedType;
+    return matchSearch && matchCat && matchSrc && matchType;
+  });
+}
+
+function applyFilters() {
+  const filtered = getFiltered();
+  const search = document.getElementById('searchInput').value;
+  document.getElementById('clearSearch').classList.toggle('hidden', !search);
+  document.getElementById('filteredCount').textContent = filtered.length;
+  document.getElementById('resultPlural').textContent = filtered.length !== 1 ? 's' : '';
+  updateURL();
+  renderGrid(filtered);
+  renderList(filtered);
+  document.getElementById('emptyState').classList.toggle('hidden', filtered.length > 0);
+  document.getElementById('gridView').classList.toggle('hidden', filtered.length === 0 || currentView !== 'grid');
+  document.getElementById('listView').classList.toggle('hidden', filtered.length === 0 || currentView !== 'list');
+}
+
+function renderGrid(entries) {
+  const container = document.getElementById('gridView');
+  container.innerHTML = entries.map(entry => {
+    const cc = catColors(entry.category);
+    const tc = typeColors(entry.type);
+    const isExp = expandedEntry === entry.name;
+    const content = entry.content || entry.desc;
+    const tags = entry.tags || [];
+    const newBadge = isNew(entry.added) ? '<span class="text-xs px-1 py-0.5 rounded bg-emerald-500/30 text-emerald-300 ml-2">NEW</span>' : '';
+    const hasInstall = entry.install && entry.install.length > 0;
+
+    let expandedHtml = '';
+    if (isExp) {
+      expandedHtml = '<div class="mt-3 pt-3 border-t border-gray-700/50 fade-in">';
+      if (entry.content && entry.content !== entry.desc) {
+        expandedHtml += '<p class="text-xs text-gray-300 leading-relaxed mb-2 whitespace-pre-line">' + escapeHtml(entry.content) + '</p>';
+      }
+      if (tags.length > 0) {
+        expandedHtml += '<div class="flex gap-1 flex-wrap mb-2">' + tags.map(function(t) { return '<span class="text-xs px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">#' + escapeHtml(t) + '</span>'; }).join('') + '</div>';
+      }
+      if (hasInstall) {
+        expandedHtml += '<div class="bg-gray-950/60 rounded px-2 py-1.5 flex items-center justify-between gap-2 mb-2"><code class="text-xs text-emerald-400 break-all">' + escapeHtml(entry.install) + '</code><button onclick="event.stopPropagation(); copyInstall(\'' + escapeHtml(entry.name) + '\')" class="text-xs text-gray-500 hover:text-white shrink-0">' + (copiedEntry === entry.name ? 'copied!' : 'copy') + '</button></div>';
+      }
+      expandedHtml += '<p class="text-xs text-gray-600">Added: ' + escapeHtml(entry.added) + '</p>';
+      expandedHtml += '</div>';
+    }
+
+    return '<div class="entry-card ' + cc.bg + ' border ' + cc.border + ' rounded-lg p-3 cursor-pointer hover:brightness-110" onclick="toggleExpand(\'' + escapeHtml(entry.name) + '\')">'
+      + '<div class="flex items-start justify-between gap-2">'
+        + '<div class="min-w-0 flex-1">'
+          + '<div class="flex items-center gap-2 mb-1">'
+            + '<span class="text-sm">' + (CATEGORY_ICONS[entry.category] || '') + '</span>'
+            + '<code class="text-sm font-semibold text-white truncate block">' + escapeHtml(entry.name) + '</code>'
+            + newBadge
+          + '</div>'
+          + '<p class="text-xs text-gray-400 leading-relaxed ' + (isExp ? '' : 'clamp-2') + '">' + escapeHtml(entry.desc) + '</p>'
+        + '</div>'
+        + (hasInstall ? '<button onclick="event.stopPropagation(); copyInstall(\'' + escapeHtml(entry.name) + '\')" class="shrink-0 px-2 py-1 bg-gray-800/80 hover:bg-gray-700 border border-gray-600/50 rounded text-xs text-gray-300 hover:text-white transition-all" title="Copy install command">' + (copiedEntry === entry.name ? '\u2713' : '\u2398') + '</button>' : '')
+      + '</div>'
+      + '<div class="flex items-center gap-2 mt-2 flex-wrap">'
+        + '<span class="text-xs px-1.5 py-0.5 rounded border ' + tc.tag + ' ' + tc.border + '">' + (TYPE_ICONS[entry.type] || '') + ' ' + escapeHtml(entry.type) + '</span>'
+        + '<span class="text-xs px-1.5 py-0.5 rounded ' + cc.tag + '">' + escapeHtml(entry.category) + '</span>'
+        + '<span class="text-xs text-gray-600">' + escapeHtml(entry.source) + '</span>'
+      + '</div>'
+      + expandedHtml
+    + '</div>';
+  }).join('');
+}
+
+function renderList(entries) {
+  const container = document.getElementById('listView');
+  container.innerHTML = entries.map(entry => {
+    const cc = catColors(entry.category);
+    const tc = typeColors(entry.type);
+    const hasInstall = entry.install && entry.install.length > 0;
+    const tags = entry.tags || [];
+    const newBadge = isNew(entry.added) ? ' <span class="text-xs px-1 py-0.5 rounded bg-emerald-500/30 text-emerald-300">NEW</span>' : '';
+
+    let expandedHtml = '';
+    if (expandedEntry === entry.name) {
+      expandedHtml = '<div class="ml-8 mr-3 mb-2 bg-gray-900/50 rounded-lg px-3 py-2 fade-in">';
+      if (entry.content && entry.content !== entry.desc) {
+        expandedHtml += '<p class="text-xs text-gray-300 leading-relaxed mb-2 whitespace-pre-line">' + escapeHtml(entry.content) + '</p>';
+      } else {
+        expandedHtml += '<p class="text-xs text-gray-400 mb-1 leading-relaxed">' + escapeHtml(entry.desc) + '</p>';
+      }
+      if (tags.length > 0) {
+        expandedHtml += '<div class="flex gap-1 flex-wrap mb-2">' + tags.map(function(t) { return '<span class="text-xs px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">#' + escapeHtml(t) + '</span>'; }).join('') + '</div>';
+      }
+      if (hasInstall) {
+        expandedHtml += '<div class="flex items-center gap-2 mb-2"><code class="text-xs text-emerald-400 break-all">' + escapeHtml(entry.install) + '</code><button onclick="event.stopPropagation(); copyInstall(\'' + escapeHtml(entry.name) + '\')" class="text-xs text-gray-500 hover:text-white shrink-0">' + (copiedEntry === entry.name ? 'copied!' : 'copy') + '</button></div>';
+      }
+      expandedHtml += '<p class="text-xs text-gray-600">Added: ' + escapeHtml(entry.added) + '</p>';
+      expandedHtml += '</div>';
+    }
+
+    return '<div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-900/50 transition-all group cursor-pointer" onclick="toggleExpand(\'' + escapeHtml(entry.name) + '\')">'
+      + '<span class="text-sm w-5 text-center">' + (TYPE_ICONS[entry.type] || '') + '</span>'
+      + '<code class="text-sm text-white font-medium w-48 lg:w-56 shrink-0 truncate">' + escapeHtml(entry.name) + '</code>'
+      + newBadge
+      + '<span class="text-xs text-gray-500 flex-1 truncate hidden sm:block">' + escapeHtml(entry.desc) + '</span>'
+      + '<span class="text-xs px-1.5 py-0.5 rounded shrink-0 hidden md:inline ' + cc.tag + '">' + escapeHtml(entry.category) + '</span>'
+      + '<span class="text-xs text-gray-600 w-24 text-right shrink-0 hidden lg:block">' + escapeHtml(entry.source) + '</span>'
+      + (hasInstall ? '<button onclick="event.stopPropagation(); copyInstall(\'' + escapeHtml(entry.name) + '\')" class="opacity-0 group-hover:opacity-100 px-2 py-0.5 bg-gray-800 hover:bg-gray-700 border border-gray-600/50 rounded text-xs text-gray-300 hover:text-white transition-all shrink-0">' + (copiedEntry === entry.name ? '\u2713 copied' : 'copy cmd') + '</button>' : '')
+    + '</div>'
+    + expandedHtml;
+  }).join('');
+}
+
+// ============================================================
+// ACTIONS
+// ============================================================
+
+function toggleExpand(name) {
+  expandedEntry = expandedEntry === name ? null : name;
+  applyFilters();
+}
+
+function copyInstall(name) {
+  var entry = ENTRIES.find(function(e) { return e.name === name; });
+  if (!entry || !entry.install) return;
+  navigator.clipboard.writeText(entry.install).then(function() {
+    copiedEntry = name;
+    applyFilters();
+    setTimeout(function() { copiedEntry = null; applyFilters(); }, 2000);
+  });
+}
+
+function setView(view) {
+  currentView = view;
+  document.getElementById('btnGrid').className = 'px-2 py-1 rounded text-xs ' + (view === 'grid' ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-gray-300');
+  document.getElementById('btnList').className = 'px-2 py-1 rounded text-xs ' + (view === 'list' ? 'bg-gray-700 text-white' : 'text-gray-500 hover:text-gray-300');
+  applyFilters();
+}
+
+function setCategory(cat) { selectedCategory = cat; renderCategoryPills(); applyFilters(); }
+function setSource(src) { selectedSource = src; renderSourcePills(); applyFilters(); }
+function setType(type) { selectedType = type; renderTypePills(); applyFilters(); }
+
+function clearSearch() { document.getElementById('searchInput').value = ''; applyFilters(); }
+
+function resetFilters() {
+  document.getElementById('searchInput').value = '';
+  selectedCategory = "All"; selectedSource = "All"; selectedType = "All";
+  renderCategoryPills(); renderSourcePills(); renderTypePills(); applyFilters();
+}
+
+// ============================================================
+// URL SYNC
+// ============================================================
+
+function updateURL() {
+  var params = new URLSearchParams();
+  if (selectedCategory !== "All") params.set('category', selectedCategory);
+  if (selectedSource !== "All") params.set('source', selectedSource);
+  if (selectedType !== "All") params.set('type', selectedType);
+  var search = document.getElementById('searchInput').value;
+  if (search) params.set('q', search);
+  if (currentView !== 'grid') params.set('view', currentView);
+  var qs = params.toString();
+  history.replaceState(null, '', qs ? '?' + qs : window.location.pathname);
+}
+
+function loadFromURL() {
+  var params = new URLSearchParams(window.location.search);
+  if (params.get('category') && CATEGORIES.includes(params.get('category'))) selectedCategory = params.get('category');
+  if (params.get('source') && SOURCES.includes(params.get('source'))) selectedSource = params.get('source');
+  if (params.get('type') && TYPES.includes(params.get('type'))) selectedType = params.get('type');
+  if (params.get('q')) document.getElementById('searchInput').value = params.get('q');
+  if (params.get('view') === 'list') { currentView = 'list'; setView('list'); }
+}
+
+// ============================================================
+// RENDER FILTER PILLS
+// ============================================================
+
+function renderTypePills() {
+  var container = document.getElementById('typeFilters');
+  var allTypes = ["All"].concat(TYPES);
+  container.innerHTML = allTypes.map(function(type) {
+    var active = selectedType === type;
+    var count = type === "All" ? ENTRIES.length : ENTRIES.filter(function(e) { return e.type === type; }).length;
+    var cls;
+    if (active) {
+      if (type === "All") { cls = 'bg-white/10 text-white border border-white/20'; }
+      else { var tc = typeColors(type); cls = tc.tag + ' border ' + tc.border; }
+    } else { cls = 'text-gray-500 hover:text-gray-300 border border-transparent'; }
+    var icon = type !== "All" ? '<span class="mr-1">' + (TYPE_ICONS[type] || '') + '</span>' : '';
+    var label = TYPE_LABELS[type] || type;
+    return '<button onclick="setType(\'' + escapeHtml(type) + '\')" class="px-2 py-0.5 rounded text-xs transition-all ' + cls + '">' + icon + escapeHtml(label) + ' <span class="text-gray-600 ml-0.5">' + count + '</span></button>';
+  }).join('');
+}
+
+function renderSourcePills() {
+  var container = document.getElementById('sourceFilters');
+  var allSources = ["All"].concat(SOURCES);
+  container.innerHTML = allSources.map(function(src) {
+    var active = selectedSource === src;
+    var cls = active ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'text-gray-500 hover:text-gray-300 border border-transparent';
+    return '<button onclick="setSource(\'' + escapeHtml(src) + '\')" class="px-2 py-0.5 rounded text-xs transition-all ' + cls + '">' + escapeHtml(src) + '</button>';
+  }).join('');
+}
+
+function renderCategoryPills() {
+  var container = document.getElementById('categoryFilters');
+  var counts = { All: ENTRIES.length };
+  CATEGORIES.forEach(function(c) { counts[c] = ENTRIES.filter(function(e) { return e.category === c; }).length; });
+  var allCats = ["All"].concat(CATEGORIES);
+  container.innerHTML = allCats.map(function(cat) {
+    var active = selectedCategory === cat;
+    var cls;
+    if (active) {
+      if (cat === "All") { cls = 'bg-white/10 text-white border border-white/20'; }
+      else { var c = catColors(cat); cls = c.tag + ' border ' + c.tagBorder; }
+    } else { cls = 'text-gray-500 hover:text-gray-300 border border-transparent'; }
+    var icon = cat !== "All" ? '<span class="mr-1">' + (CATEGORY_ICONS[cat] || '') + '</span>' : '';
+    return '<button onclick="setCategory(\'' + escapeHtml(cat) + '\')" class="px-2 py-0.5 rounded text-xs transition-all ' + cls + '">' + icon + escapeHtml(cat) + ' <span class="text-gray-600 ml-0.5">' + (counts[cat] || 0) + '</span></button>';
+  }).join('');
+}
+
+// ============================================================
+// SEARCH MODAL
+// ============================================================
+
+function openSearchModal() {
+  var overlay = document.getElementById('searchOverlay');
+  overlay.classList.remove('hidden'); overlay.classList.add('flex');
+  var modalInput = document.getElementById('modalSearch');
+  modalInput.value = document.getElementById('searchInput').value;
+  modalInput.focus();
+}
+
+function closeSearchModal(e) {
+  var overlay = document.getElementById('searchOverlay');
+  overlay.classList.add('hidden'); overlay.classList.remove('flex');
+  document.getElementById('searchInput').focus();
+}
+
+document.addEventListener('keydown', function(e) {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); openSearchModal(); }
+  if (e.key === 'Escape') { closeSearchModal(); }
+});
+
+// ============================================================
+// INIT
+// ============================================================
+
+document.addEventListener('DOMContentLoaded', function() {
+  document.getElementById('totalCount').textContent = ENTRIES.length;
+  document.getElementById('categoryCount').textContent = CATEGORIES.length;
+  document.getElementById('typeCount').textContent = TYPES.length;
+  renderTypePills(); renderSourcePills(); renderCategoryPills();
+  loadFromURL();
+  renderTypePills(); renderSourcePills(); renderCategoryPills();
+  applyFilters();
+});
+</script>
+
+</body>
+</html>
